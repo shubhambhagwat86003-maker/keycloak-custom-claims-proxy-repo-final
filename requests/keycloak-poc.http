@@ -1,0 +1,161 @@
+@base = http://localhost:8090/api/keycloak
+@realm = custom-claim-realm
+@clientId = custom-claim-client
+@userName = john.doe
+
+### 1. Obtain admin token (the service also obtains it automatically)
+POST {{base}}/admin/token
+
+### 2. Create realm
+POST {{base}}/realms
+Content-Type: application/json
+
+{
+  "realm": "{{realm}}",
+  "displayName": "Custom Claim Realm",
+  "enabled": true
+}
+
+### 3a. Read the current User Profile. Save the complete response.
+GET {{base}}/realms/{{realm}}/users/profile
+
+### 3b. Add the Concierge Auths attribute safely.
+# This endpoint reads the current profile, adds/replaces only this attribute, and PUTs the merged profile.
+POST {{base}}/realms/{{realm}}/users/profile/attributes
+Content-Type: application/json
+
+{
+  "name": "Concierge Auths",
+  "displayName": "Concierge Auths",
+  "validations": {
+    "options": {
+      "options": ["CONCIERGE_55555_CUSTOM_APP"]
+    }
+  },
+  "annotations": {},
+  "permissions": {
+    "view": ["admin"],
+    "edit": ["admin"]
+  },
+  "multivalued": false
+}
+
+### 4. Create user
+POST {{base}}/realms/{{realm}}/users
+Content-Type: application/json
+
+{
+  "username": "{{userName}}",
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john@example.com",
+  "enabled": true,
+  "emailVerified": true
+}
+
+### 5. Find user and copy its id
+GET {{base}}/realms/{{realm}}/users?username={{userName}}&exact=true
+
+### 6. Create OIDC client
+POST {{base}}/realms/{{realm}}/clients
+Content-Type: application/json
+
+{
+  "clientId": "{{clientId}}",
+  "name": "{{clientId}}",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": true,
+  "serviceAccountsEnabled": false
+}
+
+### 7. Find client and copy its internal id
+GET {{base}}/realms/{{realm}}/clients?clientId={{clientId}}
+
+### 8. Update user with custom attribute (replace USER_UUID)
+PUT {{base}}/realms/{{realm}}/users/USER_UUID
+Content-Type: application/json
+
+{
+  "id": "USER_UUID",
+  "username": "{{userName}}",
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john@example.com",
+  "enabled": true,
+  "attributes": {
+    "Concierge Auths": ["CONCIERGE_55555_CUSTOM_APP"]
+  }
+}
+
+### 9. Verify user attribute (replace USER_UUID)
+GET {{base}}/realms/{{realm}}/users/USER_UUID
+
+### 10. Create dedicated client scope
+POST {{base}}/realms/{{realm}}/client-scopes
+Content-Type: application/json
+
+{
+  "name": "custom-claim-client-dedicated",
+  "description": "Concierge Auths custom claim for the POC",
+  "protocol": "openid-connect",
+  "attributes": {
+    "include.in.token.scope": "true",
+    "display.on.consent.screen": "false"
+  }
+}
+
+### 11. List client scopes and copy scope id
+GET {{base}}/realms/{{realm}}/client-scopes
+
+### 12. Create mapper (replace SCOPE_UUID)
+POST {{base}}/realms/{{realm}}/client-scopes/SCOPE_UUID/mappers
+Content-Type: application/json
+
+{
+  "name": "concierge-auths-mapper",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-usermodel-attribute-mapper",
+  "consentRequired": false,
+  "config": {
+    "user.attribute": "Concierge Auths",
+    "claim.name": "Concierge Auths",
+    "jsonType.label": "String",
+    "id.token.claim": "true",
+    "access.token.claim": "false",
+    "userinfo.token.claim": "false"
+  }
+}
+
+### 13. Verify mappers (replace SCOPE_UUID)
+GET {{base}}/realms/{{realm}}/client-scopes/SCOPE_UUID/mappers
+
+### 14. Attach scope to client (replace CLIENT_UUID and SCOPE_UUID)
+PUT {{base}}/realms/{{realm}}/clients/CLIENT_UUID/default-client-scopes/SCOPE_UUID
+
+### 15. Verify attached default scopes (replace CLIENT_UUID)
+GET {{base}}/realms/{{realm}}/clients/CLIENT_UUID/default-client-scopes
+
+### 16. Set user's password (replace USER_UUID)
+PUT {{base}}/realms/{{realm}}/users/USER_UUID/reset-password
+Content-Type: application/json
+
+{
+  "type": "password",
+  "value": "ChangeThisLocalPocPassword!",
+  "temporary": false
+}
+
+### 17. Login test user and receive ID/access tokens
+POST {{base}}/realms/{{realm}}/login
+Content-Type: application/json
+
+{
+  "client_id": "{{clientId}}",
+  "username": "{{userName}}",
+  "password": "ChangeThisLocalPocPassword!",
+  "scope": "openid profile email"
+}
